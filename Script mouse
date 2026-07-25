@@ -1,0 +1,185 @@
+-- Virtual Mouse Mobile - Cursor Roblox mais estável
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "VirtualMouseGui"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.DisplayOrder = 999999
+screenGui.Parent = playerGui
+
+-- === PAINEL TOUCHPAD ===
+local touchpad = Instance.new("Frame")
+touchpad.Name = "Touchpad"
+touchpad.Size = UDim2.new(0, 120, 0, 120)
+touchpad.Position = UDim2.new(1, -140, 1, -140)
+touchpad.BackgroundColor3 = Color3.fromRGB(5, 15, 50)
+touchpad.BackgroundTransparency = 0.15
+touchpad.BorderSizePixel = 0
+touchpad.ZIndex = 999
+touchpad.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 16)
+corner.Parent = touchpad
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(100, 180, 255)
+stroke.Thickness = 3
+stroke.Transparency = 0.4
+stroke.Parent = touchpad
+
+local label = Instance.new("TextLabel")
+label.Size = UDim2.new(1, 0, 1, 0)
+label.BackgroundTransparency = 1
+label.Text = "TOUCHPAD\nArraste pra mover\nToque rápido = clique"
+label.TextColor3 = Color3.fromRGB(220, 220, 220)
+label.TextScaled = true
+label.Font = Enum.Font.GothamBold
+label.ZIndex = 1001
+label.Parent = touchpad
+
+-- Botão MOVE
+local moveButton = Instance.new("TextButton")
+moveButton.Size = UDim2.new(0, 40, 0, 30)
+moveButton.Position = UDim2.new(1, -45, 0, 5)
+moveButton.BackgroundColor3 = Color3.fromRGB(80, 80, 255)
+moveButton.BackgroundTransparency = 0.3
+moveButton.Text = "MOVE"
+moveButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+moveButton.TextScaled = true
+moveButton.Font = Enum.Font.Gotham
+moveButton.ZIndex = 1005
+moveButton.Parent = touchpad
+
+local moveCorner = Instance.new("UICorner")
+moveCorner.CornerRadius = UDim.new(0, 8)
+moveCorner.Parent = moveButton
+
+-- === FIX: Bloqueio de input atrás do painel ===
+local inputBlocker = Instance.new("Frame")
+inputBlocker.Name = "InputBlocker"
+inputBlocker.Size = UDim2.new(1, 0, 1, 0)
+inputBlocker.BackgroundTransparency = 1
+inputBlocker.ZIndex = 998
+inputBlocker.Visible = false
+inputBlocker.Parent = screenGui
+
+-- Variáveis
+local cursorX, cursorY = 0, 0
+local draggingCursor = nil
+local draggingPanel = nil
+local lastTouchPos = Vector2.zero
+local speed = 3.2
+local lastTapTime = 0
+local TAP_THRESHOLD = 0.45
+
+local function centerCursor()
+    local vs = workspace.CurrentCamera.ViewportSize
+    cursorX = (vs.X / 2) - 24
+    cursorY = (vs.Y / 2) - 24
+end
+centerCursor()
+
+local function updateRobloxCursor()
+    local cx = math.floor(cursorX + 24)
+    local cy = math.floor(cursorY + 24)
+    VirtualInputManager:SendMouseMoveEvent(cx, cy, game)
+end
+
+local function doClick()
+    local cx = math.floor(cursorX + 24 + 15)
+    local cy = math.floor(cursorY + 24 + 15)
+    
+    updateRobloxCursor()
+    task.wait(0.025)
+    
+    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
+    task.wait(0.055)
+    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 0)
+    
+    task.delay(0.1, updateRobloxCursor)
+end
+
+-- === TOUCH HANDLERS ===
+UserInputService.TouchStarted:Connect(function(touch)
+    local pos = touch.Position
+    
+    -- Verifica se tocou no painel ou botão
+    local onPanel = pos.X >= touchpad.AbsolutePosition.X and pos.X <= touchpad.AbsolutePosition.X + touchpad.AbsoluteSize.X and
+                    pos.Y >= touchpad.AbsolutePosition.Y and pos.Y <= touchpad.AbsolutePosition.Y + touchpad.AbsoluteSize.Y
+    
+    local onMoveBtn = pos.X >= moveButton.AbsolutePosition.X and pos.X <= moveButton.AbsolutePosition.X + moveButton.AbsoluteSize.X and
+                      pos.Y >= moveButton.AbsolutePosition.Y and pos.Y <= moveButton.AbsolutePosition.Y + moveButton.AbsoluteSize.Y
+    
+    if onMoveBtn then
+        draggingPanel = touch
+        lastTouchPos = pos
+        return
+    end
+    
+    if onPanel then
+        draggingCursor = touch
+        lastTouchPos = pos
+        lastTapTime = tick()
+        inputBlocker.Visible = true  -- Ativa bloqueio
+        updateRobloxCursor()
+    end
+end)
+
+UserInputService.TouchMoved:Connect(function(touch)
+    local pos = touch.Position
+    
+    if draggingPanel == touch then
+        local delta = pos - lastTouchPos
+        touchpad.Position += UDim2.new(0, delta.X, 0, delta.Y)
+        lastTouchPos = pos
+        return
+    end
+    
+    if draggingCursor == touch then
+        local delta = pos - lastTouchPos
+        cursorX += delta.X * speed
+        cursorY += delta.Y * speed
+        lastTouchPos = pos
+        updateRobloxCursor()
+    end
+end)
+
+UserInputService.TouchEnded:Connect(function(touch)
+    if draggingCursor == touch then
+        local timeHeld = tick() - lastTapTime
+        local finalPos = touch.Position
+        local moved = (finalPos - lastTouchPos).Magnitude
+        
+        if timeHeld <= TAP_THRESHOLD and moved < 30 then
+            doClick()
+        else
+            updateRobloxCursor()
+        end
+        
+        draggingCursor = nil
+        inputBlocker.Visible = false  -- Desativa bloqueio
+    end
+    
+    if draggingPanel == touch then
+        draggingPanel = nil
+    end
+end)
+
+-- Mantém o cursor sempre visível
+RunService.RenderStepped:Connect(function()
+    local vs = workspace.CurrentCamera.ViewportSize
+    cursorX = math.clamp(cursorX, 0, vs.X - 48)
+    cursorY = math.clamp(cursorY, 0, vs.Y - 48)
+    updateRobloxCursor()
+end)
+
+print("Virtual Mouse carregado - Cursor Roblox mais estável!")
